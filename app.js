@@ -1,15 +1,14 @@
-const { createSongs, getSongs, addSong } = require("./server");
+const { createSongs, getSongs, addSong, deleteSong } = require("./server");
 const path = require("path");
 const express = require("express");
 const cors = require("cors");
 const app = express();
 const Joi = require("joi");
 const port = process.env.PORT || 3001;
+const mongoose = require("mongoose");
 
 app.use(cors());
 app.use(express.json());
-
-createSongs().catch(console.error);
 
 const submissionSchema = Joi.object({
     username: Joi.string()
@@ -75,19 +74,6 @@ app.get("/api/songs", async function (req, res) {
     }
 });
 
-app.get("/api/songs", async function (req, res) {
-    try {
-        const songs = await getSongs();
-        res.json(songs);
-    } catch (error) {
-        console.error("Could not load songs:", error);
-
-        res.status(500).json({
-            message: "Could not load songs."
-        });
-    }
-});
-
 app.post("/api/songs", async function (req, res) {
     const { error, value } = submissionSchema.validate(req.body, { abortEarly: false
     });
@@ -109,6 +95,49 @@ app.post("/api/songs", async function (req, res) {
 });
 
 app.use(express.static(path.join(__dirname, "public")));
+
+app.delete("/api/songs/:id", async function (req, res) {
+    const adminToken = process.env.ADMIN_DELETE_TOKEN;
+
+    if (!adminToken) {
+        return res.status(503).json({
+            message: "Deleting posts is not configured."
+        });
+    }
+
+    if (req.get("Authorization") !== `Bearer ${adminToken}`) {
+        return res.status(403).json({
+            message: "You do not have permission to delete posts."
+        });
+    }
+
+    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
+        return res.status(400).json({
+            message: "Invalid song ID."
+        });
+    }
+
+    try {
+        const deletedSong = await deleteSong(req.params.id);
+
+        if (!deletedSong) {
+            return res.status(404).json({
+                message: "Post not found."
+            });
+        }
+
+        return res.status(200).json({
+            message: "Post deleted successfully.",
+            id: String(deletedSong._id)
+        });
+    } catch (error) {
+        console.error("Could not delete song:", error);
+
+        return res.status(500).json({
+            message: "Could not delete the post."
+        });
+    }
+});
 
 app.listen(port, () => {
     console.log(`Server is running on port ${port}`);

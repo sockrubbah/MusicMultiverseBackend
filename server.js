@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const crypto = require("crypto");
 require("dotenv").config();
 
 mongoose
@@ -35,6 +36,44 @@ const schema = new mongoose.Schema({
 });
 
 const Song = mongoose.model("Song", schema);
+const comminglePostSchema = new mongoose.Schema(
+    {
+        room_id: {
+            type: String,
+            default: "commingle",
+            required: true
+        },
+        username: {
+            type: String,
+            default: "@anonymous",
+            maxlength: 31
+        },
+        text: {
+            type: String,
+            trim: true,
+            required: true,
+            maxlength: 1500
+        },
+        spotify_url: {
+            type: String,
+            trim: true,
+            default: " ",
+            maxlength: 2000
+        },
+        edit_token_hash: {
+            type: String,
+            required: true,
+            select: false
+        }
+    },
+    {
+        timestamps: true
+    }
+);
+
+const ComminglePost = mongoose.model(
+    "ComminglePost", comminglePostSchema
+);
 
 const songs = [
     {
@@ -224,4 +263,114 @@ async function addSong(data) {
     return await song.save();
 }
 
-module.exports = { createSongs, getSongs, addSong };
+function formatUsername(username) {
+    const name = (username || "").trim().replace(/^@/, "");
+    return name ? `@{name}` : "@anonymous";
+}
+
+function hashEditToken(token) {
+    return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+async function addComminglePost(data) {
+    const editToken = crypto.randomBytes(32).toString("hex");
+
+    const post = await ComminglePost.create({
+        room_id: data.room_id || "commingle",
+        username: formatUsername(data.username),
+        text: data.text,
+        spotify_url: data.spotify_url || "",
+        edit_token_hash: hashEditToken(editToken)
+    });
+
+    const publicPost = post.toObject();
+
+    delete publicPost.edit_token_hash;
+
+    return {
+        post: publicPost,
+        editToken
+    };
+}
+
+async function addComminglePost(data) {
+    const editToken = crypto.randomBytes(32).toString("hex");
+
+    const post = await ComminglePost.create({
+        room_id: data.room_id || "commingle",
+        username: formatUsername(data.username),
+        text: data.text,
+        spotify_url: data.spotify_url || "",
+        edit_token_hash: hashEditToken(editToken)
+    });
+
+    const publicPost = post.toObject();
+
+    delete publicPost.edit_token_hash;
+
+    return {
+        post: publicPost,
+        editToken
+    };
+}
+
+async function getComminglePosts(roomId = "commingle") {
+    return await ComminglePost.find({
+        room_id: roomId
+    })
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(100);
+}
+
+async function updateComminglePost(id, data, editToken) {
+    if (
+        !mongoose.isObjectIdOrHexString(id) ||
+        typeof editToken !== "string" ||
+        !/^[a-f0-9]{64}$/.test(editToken)
+    ) {
+        return null;
+    }
+
+    return await ComminglePost.findOneAndUpdate(
+        {
+            _id: id,
+            edit_token_hash: hashEditToken(editToken)
+        },
+        {
+            $set: {
+                username: formatUsername(data.username),
+                text: data.text,
+                spotify_url: data.spotify_url || ""
+            }
+        },
+        {
+            returnDocument: "after",
+            runValidators: true
+        }
+    );
+}
+
+async function deleteSong(id) {
+    if (!mongoose.isObjectIdOrHexString(id)) {
+        return null;
+    }
+
+    return await Song.findByIdAndDelete(id);
+}
+
+async function deleteComminglePost(id, editToken) {
+    if (
+        !mongoose.isObjectIdOrHexString(id) ||
+        typeof editToken !== "string" ||
+        !/^[a-f0-9]{64}$/.test(editToken)
+    ) {
+        return null;
+    }
+
+    return await ComminglePost.findOneAndDelete({
+        _id: id,
+        edit_token_hash: hashEditToken(editToken)
+    });
+}
+
+module.exports = { createSongs, getSongs, addSong, deleteSong, addComminglePost, getComminglePosts, updateComminglePost, deleteComminglePost };
