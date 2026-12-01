@@ -57,7 +57,7 @@ const comminglePostSchema = new mongoose.Schema(
         spotify_url: {
             type: String,
             trim: true,
-            default: " ",
+            default: "",
             maxlength: 2000
         },
         edit_token_hash: {
@@ -265,32 +265,11 @@ async function addSong(data) {
 
 function formatUsername(username) {
     const name = (username || "").trim().replace(/^@/, "");
-    return name ? `@{name}` : "@anonymous";
+    return name ? `@${name}` : "@anonymous";
 }
 
 function hashEditToken(token) {
     return crypto.createHash("sha256").update(token).digest("hex");
-}
-
-async function addComminglePost(data) {
-    const editToken = crypto.randomBytes(32).toString("hex");
-
-    const post = await ComminglePost.create({
-        room_id: data.room_id || "commingle",
-        username: formatUsername(data.username),
-        text: data.text,
-        spotify_url: data.spotify_url || "",
-        edit_token_hash: hashEditToken(editToken)
-    });
-
-    const publicPost = post.toObject();
-
-    delete publicPost.edit_token_hash;
-
-    return {
-        post: publicPost,
-        editToken
-    };
 }
 
 async function addComminglePost(data) {

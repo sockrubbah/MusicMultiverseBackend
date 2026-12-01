@@ -1,4 +1,4 @@
-const { createSongs, getSongs, addSong, deleteSong } = require("./server");
+const { createSongs, getSongs, addSong, deleteSong, addComminglePost, getComminglePosts, updateComminglePost, deleteComminglePost } = require("./server");
 const path = require("path");
 const express = require("express");
 const cors = require("cors");
@@ -57,6 +57,22 @@ const submissionSchema = Joi.object({
         .items(Joi.string().trim().max(50).required())
         .max(20)
         .default([])
+}).required();
+
+const commingleSchema = Joi.object({
+    username: submissionSchema.extract("username"),
+
+    text: Joi.string()
+        .trim()
+        .max(1500)
+        .required(),
+
+    spotify_url: submissionSchema
+        .extract("spotify_url")
+        .max(2000)
+        .optional()
+        .allow("")
+        .default("")
 }).required();
 
 createSongs().catch(console.error);
@@ -138,6 +154,131 @@ app.delete("/api/songs/:id", async function (req, res) {
         });
     }
 });
+
+app.get("/api/commingle/posts", async function (req, res) {
+    try {
+        const posts = await getComminglePosts("commingle");
+
+        return res.status(200).json(posts);
+    } catch (error) {
+        console.error("Could not load Commingle posts:", error);
+
+        return res.status(500).json({
+            message: "Could not load posts."
+        });
+    }
+});
+
+app.post("/api/commingle/posts", async function (req, res) {
+    const { error, value } = commingleSchema.validate(req.body, {
+        abortEarly: false
+    });
+
+    if (error) {
+        return res.status(400).json({
+            message: error.details.map((item) => item.message).join(" ")
+        });
+    }
+
+    try {
+        const result = await addComminglePost(value);
+
+        // Returns { post, editToken } only to the creator.
+        return res.status(201).json(result);
+    } catch (error) {
+        console.error("Could not create Commingle post:", error);
+
+        return res.status(500).json({
+            message: "Could not create post."
+        });
+    }
+});
+
+function checkCommingleEditRequest(req, res, next) {
+    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
+        return res.status(400).json({
+            message: "Invalid post ID."
+        });
+    }
+
+    const token = req.get("X-Edit-Token");
+
+    if (!token || !/^[a-f0-9]{64}$/.test(token)) {
+        return res.status(403).json({
+            message: "A valid post edit token is required."
+        });
+    }
+
+    next();
+}
+
+app.put(
+    "/api/commingle/posts/:id",
+    checkCommingleEditRequest,
+    async function (req, res) {
+        const { error, value } = commingleSchema.validate(req.body, {
+            abortEarly: false
+        });
+
+        if (error) {
+            return res.status(400).json({
+                message: error.details.map((item) => item.message).join(" ")
+            });
+        }
+
+        try {
+            const post = await updateComminglePost(
+                req.params.id,
+                value,
+                req.get("X-Edit-Token")
+            );
+
+            if (!post) {
+                return res.status(404).json({
+                    message: "Post not found or edit token does not match."
+                });
+            }
+
+            return res.status(200).json(post);
+        } catch (error) {
+            console.error("Could not update Commingle post:", error);
+
+            return res.status(500).json({
+                message: "Could not update post."
+            });
+        }
+    }
+);
+
+app.delete(
+    "/api/commingle/posts/:id",
+    checkCommingleEditRequest,
+    async function (req, res) {
+        try {
+            const post = await deleteComminglePost(
+                req.params.id,
+                req.get("X-Edit-Token")
+            );
+
+            if (!post) {
+                return res.status(404).json({
+                    message: "Post not found or edit token does not match."
+                });
+            }
+
+            return res.status(200).json({
+                message: "Post has been deleted.",
+                id: String(post._id)
+            });
+        } catch (error) {
+            console.error("Could not delete Commingle post:", error);
+
+            return res.status(500).json({
+                message: "Could not delete post."
+            });
+        }
+    }
+);
 
 app.listen(port, () => {
     console.log(`Server is running on port ${port}`);
