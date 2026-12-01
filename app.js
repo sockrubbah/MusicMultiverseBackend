@@ -1,4 +1,4 @@
-const { createSongs, getSongs, addSong, deleteSong, addComminglePost, getComminglePosts, updateComminglePost, deleteComminglePost } = require("./server");
+const { createSongs, getSongs, addSong, updateSong, addSongComment, deleteSong, addComminglePost, getComminglePosts, updateComminglePost, deleteComminglePost } = require("./server");
 const path = require("path");
 const express = require("express");
 const cors = require("cors");
@@ -12,14 +12,14 @@ app.use(express.json());
 
 const submissionSchema = Joi.object({
     username: Joi.string()
-    .trim()
-    .pattern(/^@?[a-zA-Z0-9_]{1,30}$/)
-    .allow("")
-    .default("")
-    .messages({
-        "string.pattern.base":
-            "Username can contain 1–30 letters, numbers, or underscores, with an optional @ at the start."
-    }),
+        .trim()
+        .pattern(/^@?[a-zA-Z0-9_]{1,30}$/)
+        .allow("")
+        .default("")
+        .messages({
+            "string.pattern.base":
+                "Username can contain 1–30 letters, numbers, or underscores, with an optional @ at the start."
+        }),
 
     title: Joi.string().trim().max(200).required(),
     artist: Joi.string().trim().max(200).allow("").default(""),
@@ -59,6 +59,22 @@ const submissionSchema = Joi.object({
         .default([])
 }).required();
 
+const songEditSchema = Joi.object({
+    title: submissionSchema.extract("title"),
+    artist: submissionSchema.extract("artist"),
+
+    description: Joi.string().trim().max(3000).allow("").required(),
+
+    spotify_url: submissionSchema
+        .extract("spotify_url")
+        .allow("")
+}).required();
+
+const songCommentSchema = Joi.object({
+    username: submissionSchema.extract("username"),
+    text: Joi.string().trim().max(1500).required()
+}).required();
+
 const commingleSchema = Joi.object({
     username: submissionSchema.extract("username"),
 
@@ -91,7 +107,8 @@ app.get("/api/songs", async function (req, res) {
 });
 
 app.post("/api/songs", async function (req, res) {
-    const { error, value } = submissionSchema.validate(req.body, { abortEarly: false
+    const { error, value } = submissionSchema.validate(req.body, {
+        abortEarly: false
     });
 
     if (error) {
@@ -105,7 +122,8 @@ app.post("/api/songs", async function (req, res) {
         return res.status(201).json(song);
     } catch (error) {
         console.error("Could not save song:", error);
-        return res.status(500).json({ message: "Could not save your song."
+        return res.status(500).json({
+            message: "Could not save your song."
         });
     }
 });
@@ -212,8 +230,7 @@ function checkCommingleEditRequest(req, res, next) {
     next();
 }
 
-app.put(
-    "/api/commingle/posts/:id",
+app.put("/api/commingle/posts/:id",
     checkCommingleEditRequest,
     async function (req, res) {
         const { error, value } = commingleSchema.validate(req.body, {
@@ -279,6 +296,92 @@ app.delete(
         }
     }
 );
+
+app.put("/api/songs/:id", async function (req, res) {
+    const adminToken = process.env.ADMIN_DELETE_TOKEN;
+
+    if (!adminToken) {
+        return res.status(503).json({
+            message: "Admin editing is not configured."
+        });
+    }
+
+    if (req.get("Authorization") !== `Bearer ${adminToken}`) {
+        return res.status(403).json({
+            message: "You do not have permission to edit posts."
+        });
+    }
+
+    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
+        return res.status(400).json({
+            message: "Invalid song ID."
+        });
+    }
+
+    const { error, value } = songEditSchema.validate(req.body, {
+        abortEarly: false
+    });
+
+    if (error) {
+        return res.status(400).json({
+            message: error.details.map((item) => item.message).join(" ")
+        });
+    }
+
+    try {
+        const song = await updateSong(req.params.id, value);
+
+        if (!song) {
+            return res.status(404).json({
+                message: "Post not found."
+            });
+        }
+
+        return res.status(200).json(song);
+    } catch (error) {
+        console.error("Could not update song:", error);
+
+        return res.status(500).json({
+            message: "Could not update post."
+        });
+    }
+});
+
+app.post("/api/songs/:id/comments", async function (req, res) {
+    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
+        return res.status(400).json({
+            message: "Invalid song ID."
+        });
+    }
+
+    const { error, value } = songCommentSchema.validate(req.body, {
+        abortEarly: false
+    });
+
+    if (error) {
+        return res.status(400).json({
+            message: error.details.map((item) => item.message).join(" ")
+        });
+    }
+
+    try {
+        const comment = await addSongComment(req.params.id, value);
+
+        if (!comment) {
+            return res.status(404).json({
+                message: "Post not found."
+            });
+        }
+
+        return res.status(201).json(comment);
+    } catch (error) {
+        console.error("Could not add comment:", error);
+
+        return res.status(500).json({
+            message: "Could not add comment."
+        });
+    }
+});
 
 app.listen(port, () => {
     console.log(`Server is running on port ${port}`);

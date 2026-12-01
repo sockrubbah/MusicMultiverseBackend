@@ -263,6 +263,57 @@ async function addSong(data) {
     return await song.save();
 }
 
+async function updateSong(id, data) {
+    return await Song.findByIdAndUpdate(
+        id,
+        {
+            $set: {
+                song_name: data.title,
+                song_artist: data.artist,
+                song_description: data.description,
+                spotify_url: data.spotify_url,
+                "post.text": data.description
+            }
+        },
+        {
+            returnDocument: "after",
+            runValidators: true
+        }
+    );
+}
+
+async function addSongComment(id, data) {
+    const commentId = new mongoose.Types.ObjectId();
+
+    const song = await Song.findByIdAndUpdate(
+        id,
+        {
+            $push: {
+                comments: {
+                    _id: commentId,
+                    username: formatUsername(data.username),
+                    user_picture: "",
+                    time: new Date().toISOString(),
+                    text: data.text
+                }
+            },
+            $inc: {
+                "post.comment_count": 1
+            }
+        },
+        {
+            returnDocument: "after",
+            runValidators: true
+        }
+    );
+
+    if (!song) {
+        return null;
+    }
+
+    return song.comments.id(commentId);
+}
+
 function formatUsername(username) {
     const name = (username || "").trim().replace(/^@/, "");
     return name ? `@${name}` : "@anonymous";
@@ -352,4 +403,4 @@ async function deleteComminglePost(id, editToken) {
     });
 }
 
-module.exports = { createSongs, getSongs, addSong, deleteSong, addComminglePost, getComminglePosts, updateComminglePost, deleteComminglePost };
+module.exports = { createSongs, getSongs, addSong, updateSong, addSongComment, deleteSong, addComminglePost, getComminglePosts, updateComminglePost, deleteComminglePost };
