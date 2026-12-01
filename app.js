@@ -42,11 +42,21 @@ const submissionSchema = Joi.object({
     genres: Joi.array()
         .items(
             Joi.string().valid(
+                "Lo-fi",
+                "Indie Rock",
+                "Jazz",
+                "Electronic",
+                "Hip Hop",
+                "Classical",
                 "Ambient",
                 "Post-Punk",
-                "IDM",
                 "Shoegaze",
-                "Hyperpop"
+                "Hyperpop",
+                "UK Garage",
+                "IDM",
+                "Acid House",
+                "Slowcore",
+                "Dreampop"
             )
         )
         .unique()
