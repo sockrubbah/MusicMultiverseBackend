@@ -69,6 +69,12 @@ const submissionSchema = Joi.object({
         .default([])
 }).required();
 
+const songIdSchema = Joi.object({
+    id: Joi.string()
+        .pattern(/^[a-fA-F0-9]{24}$/)
+        .required()
+});
+
 const songEditSchema = Joi.object({
     title: submissionSchema.extract("title"),
     artist: submissionSchema.extract("artist"),
@@ -155,7 +161,9 @@ app.delete("/api/songs/:id", async function (req, res) {
         });
     }
 
-    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
+    const { error } = songIdSchema.validate(req.params);
+
+    if (error) {
         return res.status(400).json({
             message: "Invalid song ID."
         });
