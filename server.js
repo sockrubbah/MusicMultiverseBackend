@@ -72,7 +72,8 @@ const comminglePostSchema = new mongoose.Schema(
 );
 
 const ComminglePost = mongoose.model(
-    "ComminglePost", comminglePostSchema
+    "ComminglePost",
+    comminglePostSchema
 );
 
 const songs = [
@@ -237,7 +238,7 @@ async function getSongs() {
 }
 
 async function addSong(data) {
-    const song = new Song({
+    return await Song.create({
         song_name: data.title,
         song_artist: data.artist,
         song_genre: data.genres.join(" / "),
@@ -247,9 +248,7 @@ async function addSong(data) {
         spotify_url: data.spotify_url,
         descriptors: data.descriptors,
         post: {
-            username: data.username
-                ? `@${data.username.replace(/^@/, "")}`
-                : "@anonymous",
+            username: formatUsername(data.username),
             user_picture: "",
             time: new Date().toISOString(),
             text: data.description,
@@ -259,8 +258,6 @@ async function addSong(data) {
         },
         comments: []
     });
-
-    return await song.save();
 }
 
 async function updateSong(id, data) {
@@ -403,4 +400,4 @@ async function deleteComminglePost(id, editToken) {
     });
 }
 
-module.exports = { createSongs, getSongs, addSong, updateSong, addSongComment, deleteSong, addComminglePost, getComminglePosts, updateComminglePost, deleteComminglePost };
+module.exports = {createSongs, getSongs, addSong, updateSong, addSongComment, deleteSong, addComminglePost, getComminglePosts, updateComminglePost, deleteComminglePost };

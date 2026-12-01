@@ -5,7 +5,6 @@ const cors = require("cors");
 const app = express();
 const Joi = require("joi");
 const port = process.env.PORT || 3001;
-const mongoose = require("mongoose");
 
 app.use(cors());
 app.use(express.json());
@@ -69,7 +68,7 @@ const submissionSchema = Joi.object({
         .default([])
 }).required();
 
-const songIdSchema = Joi.object({
+const idSchema = Joi.object({
     id: Joi.string()
         .pattern(/^[a-fA-F0-9]{24}$/)
         .required()
@@ -107,6 +106,59 @@ const commingleSchema = Joi.object({
         .default("")
 }).required();
 
+function validateBody(schema) {
+    return function (req, res, next) {
+        const { error, value } = schema.validate(req.body, {
+            abortEarly: false
+        });
+
+        if (error) {
+            return res.status(400).json({
+                message: error.details.map((item) => item.message).join(" ")
+            });
+        }
+
+        req.validatedBody = value;
+        next();
+    };
+}
+
+function requireAdmin(action) {
+    return function (req, res, next) {
+        const token = process.env.ADMIN_DELETE_TOKEN;
+
+        if (!token) {
+            return res.status(503).json({
+                message: action === "edit"
+                    ? "Admin editing is not configured."
+                    : "Deleting posts is not configured."
+            });
+        }
+
+        if (req.get("Authorization") !== `Bearer ${token}`) {
+            return res.status(403).json({
+                message: `You do not have permission to ${action} posts.`
+            });
+        }
+
+        next();
+    };
+}
+
+function validateId(req, res, next) {
+    const { error } = idSchema.validate(req.params);
+
+    if (error) {
+        return res.status(400).json({
+            message: req.path.startsWith("/api/songs/")
+                ? "Invalid song ID."
+                : "Invalid post ID."
+        });
+    }
+
+    next();
+}
+
 createSongs().catch(console.error);
 
 app.get("/api/songs", async function (req, res) {
@@ -122,19 +174,9 @@ app.get("/api/songs", async function (req, res) {
     }
 });
 
-app.post("/api/songs", async function (req, res) {
-    const { error, value } = submissionSchema.validate(req.body, {
-        abortEarly: false
-    });
-
-    if (error) {
-        return res.status(400).json({
-            message: error.details.map((detail) => detail.message).join(" ")
-        });
-    }
-
+app.post("/api/songs", validateBody(submissionSchema), async function (req, res) {
     try {
-        const song = await addSong(value);
+        const song = await addSong(req.validatedBody);
         return res.status(201).json(song);
     } catch (error) {
         console.error("Could not save song:", error);
@@ -144,31 +186,7 @@ app.post("/api/songs", async function (req, res) {
     }
 });
 
-app.use(express.static(path.join(__dirname, "public")));
-
-app.delete("/api/songs/:id", async function (req, res) {
-    const adminToken = process.env.ADMIN_DELETE_TOKEN;
-
-    if (!adminToken) {
-        return res.status(503).json({
-            message: "Deleting posts is not configured."
-        });
-    }
-
-    if (req.get("Authorization") !== `Bearer ${adminToken}`) {
-        return res.status(403).json({
-            message: "You do not have permission to delete posts."
-        });
-    }
-
-    const { error } = songIdSchema.validate(req.params);
-
-    if (error) {
-        return res.status(400).json({
-            message: "Invalid song ID."
-        });
-    }
-
+app.delete("/api/songs/:id", requireAdmin("delete"), validateId, async function (req, res) {
     try {
         const deletedSong = await deleteSong(req.params.id);
 
@@ -205,21 +223,10 @@ app.get("/api/commingle/posts", async function (req, res) {
     }
 });
 
-app.post("/api/commingle/posts", async function (req, res) {
-    const { error, value } = commingleSchema.validate(req.body, {
-        abortEarly: false
-    });
-
-    if (error) {
-        return res.status(400).json({
-            message: error.details.map((item) => item.message).join(" ")
-        });
-    }
-
+app.post("/api/commingle/posts", validateBody(commingleSchema), async function (req, res) {
     try {
-        const result = await addComminglePost(value);
+        const result = await addComminglePost(req.validatedBody);
 
-        // Returns { post, editToken } only to the creator.
         return res.status(201).json(result);
     } catch (error) {
         console.error("Could not create Commingle post:", error);
@@ -231,12 +238,6 @@ app.post("/api/commingle/posts", async function (req, res) {
 });
 
 function checkCommingleEditRequest(req, res, next) {
-    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
-        return res.status(400).json({
-            message: "Invalid post ID."
-        });
-    }
-
     const token = req.get("X-Edit-Token");
 
     if (!token || !/^[a-f0-9]{64}$/.test(token)) {
@@ -249,22 +250,14 @@ function checkCommingleEditRequest(req, res, next) {
 }
 
 app.put("/api/commingle/posts/:id",
+    validateId,
     checkCommingleEditRequest,
+    validateBody(commingleSchema),
     async function (req, res) {
-        const { error, value } = commingleSchema.validate(req.body, {
-            abortEarly: false
-        });
-
-        if (error) {
-            return res.status(400).json({
-                message: error.details.map((item) => item.message).join(" ")
-            });
-        }
-
         try {
             const post = await updateComminglePost(
                 req.params.id,
-                value,
+                req.validatedBody,
                 req.get("X-Edit-Token")
             );
 
@@ -287,6 +280,7 @@ app.put("/api/commingle/posts/:id",
 
 app.delete(
     "/api/commingle/posts/:id",
+    validateId,
     checkCommingleEditRequest,
     async function (req, res) {
         try {
@@ -315,75 +309,31 @@ app.delete(
     }
 );
 
-app.put("/api/songs/:id", async function (req, res) {
-    const adminToken = process.env.ADMIN_DELETE_TOKEN;
+app.put("/api/songs/:id", requireAdmin("edit"), validateId,
+    validateBody(songEditSchema), async function (req, res) {
+        try {
+            const song = await updateSong(req.params.id, req.validatedBody);
 
-    if (!adminToken) {
-        return res.status(503).json({
-            message: "Admin editing is not configured."
-        });
-    }
+            if (!song) {
+                return res.status(404).json({
+                    message: "Post not found."
+                });
+            }
 
-    if (req.get("Authorization") !== `Bearer ${adminToken}`) {
-        return res.status(403).json({
-            message: "You do not have permission to edit posts."
-        });
-    }
+            return res.status(200).json(song);
+        } catch (error) {
+            console.error("Could not update song:", error);
 
-    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
-        return res.status(400).json({
-            message: "Invalid song ID."
-        });
-    }
-
-    const { error, value } = songEditSchema.validate(req.body, {
-        abortEarly: false
-    });
-
-    if (error) {
-        return res.status(400).json({
-            message: error.details.map((item) => item.message).join(" ")
-        });
-    }
-
-    try {
-        const song = await updateSong(req.params.id, value);
-
-        if (!song) {
-            return res.status(404).json({
-                message: "Post not found."
+            return res.status(500).json({
+                message: "Could not update post."
             });
         }
-
-        return res.status(200).json(song);
-    } catch (error) {
-        console.error("Could not update song:", error);
-
-        return res.status(500).json({
-            message: "Could not update post."
-        });
     }
-});
+);
 
-app.post("/api/songs/:id/comments", async function (req, res) {
-    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
-        return res.status(400).json({
-            message: "Invalid song ID."
-        });
-    }
-
-    const { error, value } = songCommentSchema.validate(req.body, {
-        abortEarly: false
-    });
-
-    if (error) {
-        return res.status(400).json({
-            message: error.details.map((item) => item.message).join(" ")
-        });
-    }
-
+app.post("/api/songs/:id/comments", validateId, validateBody(songCommentSchema), async function (req, res) {
     try {
-        const comment = await addSongComment(req.params.id, value);
+        const comment = await addSongComment(req.params.id, req.validatedBody);
 
         if (!comment) {
             return res.status(404).json({
@@ -400,6 +350,8 @@ app.post("/api/songs/:id/comments", async function (req, res) {
         });
     }
 });
+
+app.use(express.static(path.join(__dirname, "public")));
 
 app.listen(port, () => {
     console.log(`Server is running on port ${port}`);
